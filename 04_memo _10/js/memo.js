@@ -291,3 +291,32 @@ function viewStorage() {
   });
   $("#table1").trigger("update");
 }
+
+const saveSound = new Audio("sound/save.mp3");
+const trashSound = new Audio("sound/trash.mp3");
+const confirmSound = new Audio("sound/confirm.mp3");
+
+[saveSound, trashSound, confirmSound].forEach(function (s) {
+  s.preload = "auto";
+  s.load();
+  s.volume = 0.5;
+});
+
+function playSound(sound) {
+  sound.currentTime = 0;
+  sound.play().catch(function () {});
+}
+
+document.addEventListener(
+  "pointerdown",
+  function (e) {
+    if (e.target.closest("#save")) {
+      playSound(saveSound);
+    } else if (e.target.closest(".trash, #del, #allClear")) {
+      playSound(trashSound);
+    } else if (e.target.closest("button, input[type='submit']")) {
+      playSound(confirmSound);
+    }
+  },
+  true
+);
