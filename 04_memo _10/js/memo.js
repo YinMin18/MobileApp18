@@ -1,4 +1,5 @@
 "use strict";
+let trashDialog = false;
 
 window.addEventListener(
   "DOMContentLoaded",
@@ -97,6 +98,7 @@ function delLocalStorage() {
       if (w_cnt >= 1) {
         //const key = document.getElementById("textKey").value;
         //const value = document.getElementById("textMemo").value;
+        trashDialog = true;
         Swal.fire({
           title: "Memo app",
           html:
@@ -106,6 +108,7 @@ function delLocalStorage() {
           type: "question",
           showCancelButton: true,
         }).then(function (result) {
+          trashDialog = false;
           if (result.value === true) {
             for (let i = 0; i < chkbox1.length; i++) {
               if (chkbox1[i].checked) {
@@ -136,7 +139,7 @@ function delLocalStorage() {
       const tr = e.target.parentNode.parentNode;
       const key = tr.cells[1].firstChild.data;
       const value = tr.cells[2].firstChild.data;
-
+      trashDialog = true;
       Swal.fire({
         title: "Memo app",
         html:
@@ -148,6 +151,7 @@ function delLocalStorage() {
         type: "question",
         showCancelButton: true,
       }).then(function (result) {
+        trashDialog = false;
         if (result.value === true) {
           localStorage.removeItem(key);
           viewStorage();
@@ -177,12 +181,14 @@ function allClearLocalStorage() {
     "click",
     function (e) {
       e.preventDefault();
+      trashDialog = true;
       Swal.fire({
         title: "Memo app",
         html: "LocalStorageのデータを全て削除(all clear)します。<br>よろしいですか？",
         type: "question",
         showCancelButton: true,
       }).then(function (result) {
+        trashDialog = false;
         if (result.value === true) {
           localStorage.clear();
           viewStorage();
@@ -292,31 +298,120 @@ function viewStorage() {
   $("#table1").trigger("update");
 }
 
-const saveSound = new Audio("sound/save.mp3");
-const trashSound = new Audio("sound/trash.mp3");
-const confirmSound = new Audio("sound/confirm.mp3");
-
-[saveSound, trashSound, confirmSound].forEach(function (s) {
-  s.preload = "auto";
-  s.load();
-  s.volume = 0.5;
+const sounds = {
+  save: new Audio("sound/save.mp3"),
+  trash: new Audio("sound/trash.mp3"),
+  confirm: new Audio("sound/confirm.mp3"),
+};
+Object.keys(sounds).forEach(function (k) {
+  sounds[k].preload = "auto";
+  sounds[k].load();
+  sounds[k].volume = 0.5;
 });
 
-function playSound(sound) {
-  sound.currentTime = 0;
-  sound.play().catch(function () {});
+function playSound(name) {
+  const base = sounds[name];
+  if (!base) return;
+  const s = base.cloneNode();
+  s.volume = base.volume;
+  s.play().catch(function () {});
+}
+
+let audioCtx = null;
+function getCtx() {
+  try {
+    if (audioCtx === null) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch (err) {}
+  return audioCtx;
+}
+function playTones(list, type, vol) {
+  const ctx = getCtx();
+  if (!ctx) return;
+  list.forEach(function (t) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    const start = ctx.currentTime + t.at;
+    osc.type = type;
+    osc.frequency.setValueAtTime(t.freq, start);
+    gain.gain.setValueAtTime(vol, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + t.dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(start);
+    osc.stop(start + t.dur);
+  });
+}
+function playErrorSound() {
+  playTones(
+    [
+      { freq: 330, at: 0, dur: 0.15 },
+      { freq: 220, at: 0.15, dur: 0.25 },
+    ],
+    "sawtooth",
+    0.15
+  );
+}
+function playSuccessSound() {
+  playTones(
+    [
+      { freq: 660, at: 0, dur: 0.12 },
+      { freq: 880, at: 0.12, dur: 0.2 },
+    ],
+    "sine",
+    0.25
+  );
+}
+
+function soundForTarget(t) {
+  if (trashDialog && t.closest(".swal2-confirm")) return "trash";
+  if (t.closest("#save")) return "save";
+
+  if (
+    t.closest(
+      ".trash, #del, #allClear, button, input[type='submit'], input[type='button']"
+    )
+  )
+    return "confirm";
+  return null;
 }
 
 document.addEventListener(
   "pointerdown",
   function (e) {
-    if (e.target.closest("#save")) {
-      playSound(saveSound);
-    } else if (e.target.closest(".trash, #del, #allClear")) {
-      playSound(trashSound);
-    } else if (e.target.closest("button, input[type='submit']")) {
-      playSound(confirmSound);
+    getCtx();
+    const name = soundForTarget(e.target);
+    if (name) playSound(name);
+  },
+  true
+);
+
+document.addEventListener(
+  "click",
+  function (e) {
+    if (e.detail === 0) {
+      const name = soundForTarget(e.target);
+      if (name) playSound(name);
     }
   },
   true
 );
+
+const originalFire = Swal.fire.bind(Swal);
+Swal.fire = function (options) {
+  options = options || {};
+  const userOpen = options.onOpen;
+  const opts = Object.assign({}, options, {
+    background:
+      options.background ||
+      "linear-gradient(rgba(255,255,255,0.45), rgba(255,255,255,0.45)), url(img/Marie_pc.jpg) center bottom / cover no-repeat",
+    onOpen: function (el) {
+      if (options.type === "error") playErrorSound();
+      else if (options.type === "success") playSuccessSound();
+      if (typeof userOpen === "function") userOpen(el);
+    },
+  });
+  return originalFire(opts);
+};
